@@ -25,7 +25,7 @@
     "@fontsource-variable/golos-text": "5.3.1",
     "@fontsource-variable/noto-naskh-arabic": "5.3.1",
     "@fontsource/amiri": "5.3.1",
-    "@fontsource/pt-serif": "5.3.1",
+    "@fontsource/pt-serif": "6.0.0",
     "@it/db": "workspace:*",
     "@it/shared": "workspace:*",
     "@node-rs/argon2": "2.2.2",
