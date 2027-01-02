@@ -67,10 +67,10 @@ services:
       CADDYFILE_HASH: ${CADDYFILE_HASH:-}
       # Прежний адрес сайта ведёт на новый (только live).
       SITE_OLD_HOST: ${SITE_OLD_HOST:-http://old-address.invalid}
-      # Без общего пароля показ не запускаем; настоящему сайту он не нужен.
-      DEMO_USER: ${DEMO_USER:-${SITE_MODE:?нужен DEMO_USER}}
-      DEMO_PASSWORD_HASH: ${DEMO_PASSWORD_HASH:-${SITE_MODE:?нужен DEMO_PASSWORD_HASH}}
-      DEMO_COOKIE: ${DEMO_COOKIE:-${SITE_MODE:?нужен DEMO_COOKIE}}
+      # Без общего пароля показ не запускаем (проверяет compose.sh); настоящему сайту он не нужен.
+      DEMO_USER: ${DEMO_USER:-}
+      DEMO_PASSWORD_HASH: ${DEMO_PASSWORD_HASH:-}
+      DEMO_COOKIE: ${DEMO_COOKIE:-}
       DEMO_PRIVATE_PATHS: ${DEMO_PRIVATE_PATHS:-/*}
       DEMO_DISABLED_PATHS: ${DEMO_DISABLED_PATHS:-/__none__}
     volumes:
