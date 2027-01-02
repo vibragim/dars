@@ -23,7 +23,7 @@
   "dependencies": {
     "@aws-sdk/client-s3": "3.1195.0",
     "@fontsource-variable/golos-text": "5.3.1",
-    "@fontsource-variable/noto-naskh-arabic": "5.3.1",
+    "@fontsource-variable/noto-naskh-arabic": "6.0.0",
     "@fontsource/amiri": "5.3.1",
     "@fontsource/pt-serif": "5.3.1",
     "@it/db": "workspace:*",
