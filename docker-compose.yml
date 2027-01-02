@@ -31,7 +31,7 @@ services:
   # S3-совместимое хранилище для разработки. MinIO перестал публиковать
   # образы Docker в 2025 году, поэтому SeaweedFS (Apache-2.0). См. docs/adr/0004.
   s3:
-    image: chrislusf/seaweedfs:4.58
+    image: chrislusf/seaweedfs:4.59
     command: ['mini', '-dir=/data', '-bucket=${S3_BUCKET:-lectures-media}', '-mq.broker=false']
     environment:
       AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-lectures_dev}
