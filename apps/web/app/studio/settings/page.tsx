@@ -5,7 +5,7 @@ import { NoAccess, Row, Screen, Soon } from '@/components/cabinet/parts';
 import { isReadyTab } from '@/lib/site-tabs';
 import { SOCIAL, SOCIAL_KEYS } from '@/lib/social';
 import { isAllowed } from '@/server/auth/authorize';
-import { siteEditor, youtubeKey, youtubeSync } from '@/server/services';
+import { siteEditor, siteUpdates, youtubeKey, youtubeSync } from '@/server/services';
 import { getSite, getSiteText, getTextContext } from '@/server/site-config';
 import { studioUser } from '@/server/studio-page';
 
@@ -22,12 +22,13 @@ export default async function SettingsPage() {
   if (!user || !isAllowed(user, 'site.configure')) return <NoAccess title={t('title')} />;
   const { locale } = await getTextContext();
   const tc = await getTranslations('cabinet.color');
-  const [site, { name }, tabs, rules, key] = await Promise.all([
+  const [site, { name }, tabs, rules, key, update] = await Promise.all([
     getSite(),
     getSiteText(locale),
     siteEditor().tabs(),
     youtubeSync().rules(),
     youtubeKey().source(),
+    isAllowed(user, 'settings.manage') ? siteUpdates().get() : null,
   ]);
   const social = SOCIAL_KEYS.filter((k) => site['site.social'][k]);
   const groups = [
@@ -95,6 +96,25 @@ export default async function SettingsPage() {
     {
       title: t('safety'),
       rows: [
+        // где сервер обновлениями не занимается (показ, разработка), нажимать нечего
+        ...(update && update.server !== 'off'
+          ? [
+              {
+                icon: 'download',
+                href: '/studio/settings/updates',
+                title: t('updates'),
+                hint: t(
+                  update.running
+                    ? 'updatesRunning'
+                    : update.problem
+                      ? 'updatesProblem'
+                      : update.available
+                        ? 'updatesAvailable'
+                        : 'updatesLatest',
+                ),
+              },
+            ]
+          : []),
         {
           icon: 'history',
           href: '/studio/settings/history',

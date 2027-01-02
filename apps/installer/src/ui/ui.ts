@@ -588,7 +588,7 @@ function siteScreen(view: View, done?: string): void {
       : p(
           view.update === 'other_profile'
             ? ERRORS.profile
-            : 'Стоит последняя версия из этой программы.',
+            : 'В этой программе версии новее нет. Сайт обновляется и сам: кабинет, «Настройки», «Обновления».',
           'hint',
         ),
     h(

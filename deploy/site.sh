@@ -7,6 +7,8 @@
 #   log             последние строки журнала
 #   owner-link      одноразовая ссылка для входа преподавателя
 #   backup          копия базы и ключей сайта в stdout (tar.gz)
+#   tick            раз в минуту от systemd: новые выпуски и обновление (ADR 0036)
+#   schedule        включить этот ежеминутный запуск
 # Ответы — строки КЛЮЧ=значение. Настройки приходят в stdin строками КЛЮЧ=base64, поэтому
 # паролей нет ни в командной строке, ни в журнале. Причины отказа — короткие слова,
 # по-русски их объясняет программа.
@@ -151,6 +153,14 @@ unpack() {
   rm -rf "$APP_DIR.new"
   mkdir -p "$APP_DIR.new"
   tar -xzf "$STATE/site.tar.gz" -C "$APP_DIR.new" --no-same-owner
+  # Свой профиль мог приехать только с программой (ADR 0035): в общем выпуске его нет.
+  local own
+  for own in "$APP_DIR"/profiles/*/ "$APP_DIR"/apps/web/public/site/*/; do
+    own="${own#"$APP_DIR/"}"
+    [ -d "$APP_DIR/$own" ] && [ ! -e "$APP_DIR.new/$own" ] || continue
+    (umask 022 && mkdir -p "$APP_DIR.new/$(dirname "$own")")
+    cp -Rp "$APP_DIR/$own" "$APP_DIR.new/$own"
+  done
   chmod 755 "$APP_DIR.new"
   chmod 755 "$APP_DIR.new"/deploy/*.sh
   [ -f "$APP_DIR.new/deploy/up.sh" ] || fail archive
@@ -163,7 +173,12 @@ unpack() {
 }
 
 # Версию записываем, только когда она заработала: по ней программа предлагает обновить.
-installed() { cp "$APP_DIR/VERSION" "$STATE/version"; }
+installed() {
+  cp "$APP_DIR/VERSION" "$STATE/version"
+  rm -f "$STATE/skip" "$STATE/attempts"
+  # Расписание — из новой версии. Без него сайт работает, просто не обновляется сам.
+  bash "$APP_DIR/deploy/site.sh" schedule || echo 'Автообновление не включилось'
+}
 
 # Сборка оставляет много временного: на небольшом диске убираем заранее.
 free_disk() {
@@ -246,6 +261,8 @@ job_rollback() {
   [ "$(site_state)" = live ] || fail not_installed
   docker image inspect lectures-demo-app:previous > /dev/null 2>&1 || fail no_previous
   step start
+  # сама эта версия больше не встанет, только по кнопке или следующая
+  [ ! -s "$STATE/version" ] || cp "$STATE/version" "$STATE/skip"
   "$APP_DIR/deploy/rollback.sh"
   door
   # пусть программа снова предложит обновить
@@ -326,6 +343,161 @@ job_mail() {
   apply_or_restore
 }
 
+# --- Обновление без программы (ADR 0036) -----------------------------------------
+
+# Кабинет может только попросить «обнови» (таблица site_update). Что и откуда ставить,
+# решает этот файл: взломанный сайт не заставит сервер запустить чужой код.
+RELEASES="${SITE_RELEASES:-https://github.com/vibragim/dars/releases}"
+VERSION_RE='^[0-9]{12}-[0-9a-f]{4,40}$'
+CHECK_EVERY=21600 # выпуски смотрим раз в 6 часов
+HOLD=86400        # сама ставится версия, которой больше суток: плохую успеют отозвать
+MAX_ATTEMPTS=3    # столько ночей подряд пробуем одну и ту же версию
+
+schedule() {
+  local units="${SITE_UNIT_DIR:-/etc/systemd/system}"
+  cat > "$units/lectures-update.service" <<EOF
+[Unit]
+Description=Site updates (deploy/site.sh tick)
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env bash $APP_DIR/deploy/site.sh tick
+TimeoutStartSec=3h
+EOF
+  cat > "$units/lectures-update.timer" <<EOF
+[Unit]
+Description=Site updates, every minute
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=1min
+
+[Install]
+WantedBy=timers.target
+EOF
+  systemctl daemon-reload
+  systemctl enable --now lectures-update.timer
+}
+
+sql() { timeout 30 "$APP_DIR/deploy/compose.sh" exec -T postgres psql -U lectures -d lectures -AtXq -v ON_ERROR_STOP=1 -c "$1" < /dev/null; }
+content() { cat "$STATE/$1" 2> /dev/null || true; }
+age() { echo $(($(date +%s) - $(stat -c %Y "$STATE/$1" 2> /dev/null || echo 0))); }
+get() { curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 20 "$@"; }
+
+# Что показать в кабинете: state, step, error. В запрос попадают только проверенные слова.
+# Пустой state — обновить только версии и время проверки.
+report() {
+  local state="$1" step="${2//[^a-z0-9_]/}" error="${3//[^a-z0-9_]/}" version latest checked=''
+  version="$(content version | grep -xE '[0-9a-z-]{1,60}' || true)"
+  latest="$(content latest | sed -n 1p | grep -xE "$VERSION_RE" || true)"
+  [ ! -f "$STATE/checked" ] || checked="$(stat -c %Y "$STATE/checked")"
+  sql "UPDATE site_update SET seen_at = now(), state = coalesce(nullif('$state', ''), state),
+    step = CASE WHEN '$state' = '' THEN step ELSE nullif('$step', '') END,
+    error = CASE WHEN '$state' = '' THEN error ELSE nullif('$error', '') END, current_version = nullif('$version', ''),
+    latest_version = nullif('$latest', ''), checked_at = to_timestamp(nullif('$checked', '')::bigint),
+    finished_at = CASE WHEN state = 'running' AND '$state' NOT IN ('', 'running') THEN now() ELSE finished_at END" \
+    > /dev/null 2>&1 || true
+}
+
+# Последний выпуск: две строки VERSION и SHA256 рядом с программой для лекторов.
+look() {
+  local answer version sum
+  answer="$(get -m 60 "$RELEASES/latest/download/site.txt")" || return 1
+  version="$(sed -n 's/^VERSION=//p' <<< "$answer")"
+  sum="$(sed -n 's/^SHA256=//p' <<< "$answer")"
+  [[ "$version" =~ $VERSION_RE && "$sum" =~ ^[0-9a-f]{64}$ ]] || return 1
+  # время файла latest — когда эту версию увидели впервые: от него считаем сутки
+  [ "$(content latest)" = "$version"$'\n'"$sum" ] || printf '%s\n%s\n' "$version" "$sum" > "$STATE/latest"
+  touch "$STATE/checked"
+}
+
+newer() {
+  local latest
+  latest="$(content latest | sed -n 1p)"
+  [ -n "$latest" ] && [[ "$latest" > "$(content version)" ]]
+}
+
+# Ночью по Москве (4:00–6:00), после резервной копии, которую делают в три часа.
+due() {
+  local version count=0 day=''
+  newer || return 1
+  case "$(date -u +%H)" in 01 | 02) ;; *) return 1 ;; esac
+  [ "$(age latest)" -ge "$HOLD" ] || return 1
+  version="$(sed -n 1p "$STATE/latest")"
+  [ "$version" != "$(content skip)" ] || return 1
+  if [[ "$(content attempts)" == "$version "* ]]; then read -r _ count day < "$STATE/attempts"; fi
+  [ "$count" -lt "$MAX_ATTEMPTS" ] && [ "$day" != "$(date -u +%F)" ] || return 1
+  echo "$version $((count + 1)) $(date -u +%F)" > "$STATE/attempts"
+}
+
+# Архив берём по номеру версии: latest мог смениться, пока мы читали site.txt.
+download() {
+  local version sum file="$STATE/download.tar.gz"
+  { read -r version; read -r sum; } < "$STATE/latest"
+  rm -f "$file"
+  get -m 1800 --max-filesize 300000000 -o "$file" "$RELEASES/download/v$version/site.tar.gz" || return 1
+  echo "$sum  $file" | sha256sum -c --quiet - || return 1
+  [ "$(tar -xzOf "$file" VERSION)" = "$version" ] || return 1
+  mv "$file" "$STATE/site.tar.gz"
+}
+
+# Ход задачи виден в кабинете, кто бы её ни запустил. Ждём здесь же: systemd
+# останавливает всё, что запустила служба, как только она закончится.
+follow() {
+  while running; do
+    report running "$(content step)" ''
+    sleep 5
+  done
+  case "$(content job) $(content result)" in
+    'update ok') report ok '' '' ;;
+    'update '*) report fail '' "$(content error | grep . || echo interrupted)" ;;
+    *) report idle '' '' ;;
+  esac
+}
+
+tick() {
+  local row auto asked state shown
+  [ "$(site_state)" = live ] || return 0
+  umask 077
+  mkdir -p "$STATE"
+  exec 8> "$STATE/tick.lock"
+  flock -n 8 || return 0
+  # Просьбу забираем сразу; старше часа (сервер был выключен) — уже неожиданность.
+  # «Идёт» ставим тем же запросом: кабинет не должен увидеть «просьбы уже нет, работы ещё нет».
+  row="$(sql "UPDATE site_update u SET seen_at = now(), requested_at = NULL,
+      state = CASE WHEN old.asked THEN 'running' ELSE u.state END
+    FROM (SELECT id, state, coalesce(requested_at > now() - interval '1 hour', false) AS asked FROM site_update) old
+    WHERE old.id = u.id RETURNING u.auto, old.asked, old.state, coalesce(u.current_version, '')" 2> /dev/null)" || return 0
+  IFS='|' read -r auto asked state shown <<< "$row"
+  # «Идёт», а задачи нет: сервер перезагрузили посередине. follow покажет, чем кончилось.
+  if running || [ "$state" = running ]; then follow; return 0; fi
+  [ "$shown" = "$(content version)" ] || report '' '' ''
+
+  if [ "$asked" = t ]; then
+    report running check ''
+    touch "$STATE/tried"
+    look || { report fail '' check; return 0; }
+    newer || { report ok '' ''; return 0; }
+  else
+    if [ "$(age tried)" -ge "$CHECK_EVERY" ]; then
+      touch "$STATE/tried"
+      look || true
+      report '' '' ''
+    fi
+    [ "$auto" = t ] && due || return 0
+  fi
+
+  report running send ''
+  download || { report fail '' download; return 0; }
+  # программа на компьютере могла оставить здесь сценарий другой версии
+  cp "$APP_DIR/deploy/site.sh" "$STATE/site.sh.part"
+  mv "$STATE/site.sh.part" "$STATE/site.sh"
+  start update < /dev/null 8>&-
+  follow
+}
+
 # --- Ответы программе --------------------------------------------------------
 
 status() {
@@ -375,9 +547,9 @@ backup() {
 command="${1:-}"
 [ "$command" = check ] || [ "$(id -u)" = 0 ] || { say ERROR root; exit 1; }
 case "$command" in
-  check | status | backup) "$command" ;;
+  check | status | backup | tick | schedule) "$command" ;;
   owner-link) owner_link ;;
   start | job) "$command" "${2:-}" ;;
   log) tail -n 200 "$STATE/log" 2>/dev/null || true ;;
-  *) sed -n '2,13p' "$0"; exit 1 ;;
+  *) sed -n '2,15p' "$0"; exit 1 ;;
 esac

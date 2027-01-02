@@ -56,3 +56,29 @@ export const alerts = pgTable('alerts', {
   openedAt: tstz('opened_at').notNull(),
   mailedAt: tstz('mailed_at'),
 });
+
+/**
+ * Обновление сайта (ADR 0036), одна строка. Сайт пишет только auto и requestedAt:
+ * «обновляться самому» и «обновить сейчас». Остальное пишет сервер
+ * (deploy/site.sh tick); пока он не отмечался, обновлять сайт отсюда нечем.
+ */
+export const siteUpdate = pgTable(
+  'site_update',
+  {
+    id: integer('id').primaryKey().default(1),
+    auto: boolean('auto').notNull().default(true),
+    requestedAt: tstz('requested_at'),
+    seenAt: tstz('seen_at'),
+    checkedAt: tstz('checked_at'),
+    currentVersion: varchar('current_version', { length: 60 }),
+    latestVersion: varchar('latest_version', { length: 60 }),
+    state: varchar('state', { length: 10 }).notNull().default('idle'),
+    step: varchar('step', { length: 40 }),
+    error: varchar('error', { length: 40 }),
+    finishedAt: tstz('finished_at'),
+  },
+  (t) => [
+    check('site_update_single', sql`${t.id} = 1`),
+    check('site_update_state', sql`${t.state} IN ('idle', 'running', 'ok', 'fail')`),
+  ],
+);
