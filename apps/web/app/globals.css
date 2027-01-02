@@ -1,0 +1,264 @@
+@import 'tailwindcss';
+
+/* Шрифты лежат на нашем сервере (без внешних CDN). Подмножества по unicode-range
+   грузятся только при необходимости. Golos и PT Serif содержат чеченскую Ӏ. */
+@import '@fontsource-variable/golos-text';
+@import '@fontsource/pt-serif/cyrillic-700.css';
+@import '@fontsource/pt-serif/cyrillic-ext-700.css';
+@import '@fontsource/pt-serif/latin-700.css';
+@import '@fontsource-variable/noto-naskh-arabic';
+@import '@fontsource/amiri/arabic-400.css';
+@import '@fontsource/amiri/arabic-700.css';
+
+/* Цвета: палитра сайта (data-palette на <html>), построено из @it/shared. */
+@import './palettes.css';
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-field: var(--field);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  /* арабские слова в русском тексте — своим шрифтом, а не каким придётся на устройстве */
+  --font-sans: 'Golos Text Variable', 'Noto Naskh Arabic Variable', system-ui, sans-serif;
+  --font-serif: 'PT Serif', 'Noto Naskh Arabic Variable', Georgia, serif;
+  --font-arabic: 'Noto Naskh Arabic Variable', 'Amiri', serif;
+  --font-quote: 'Amiri', 'Noto Naskh Arabic Variable', serif;
+}
+
+/* Телефон боком: по высоте места мало, поэтому шапка уходит с прокруткой, а вкладки в одну строку.
+   Ширина в rem: при крупном шрифте подписи рядом со значками не поместились бы. */
+@custom-variant short (@media (max-height: 30rem) and (min-width: 37.5rem) and (max-width: 63.99rem));
+
+html {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-text-size-adjust: 100%;
+  /* шапка и нижняя панель не закрывают то, к чему перешли по Tab или прокрутили */
+  scroll-padding-block: 5rem 6rem;
+  /* место под полосу прокрутки есть всегда: иначе короткая и длинная страницы сдвинуты друг от друга */
+  scrollbar-gutter: stable;
+}
+
+html[lang='ar'] {
+  font-family: var(--font-arabic), var(--font-sans);
+}
+
+body {
+  font-size: 1.0625rem; /* 17 px — минимум для основного текста */
+  line-height: 1.5;
+  overflow-wrap: break-word; /* слово длиннее строки не растягивает страницу */
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/*
+ * Арабская версия: строка без перевода показана по-русски, и её точки, скобки и
+ * числа вставали не на место. Порядок слов каждая строка берёт из своего текста,
+ * а выравнивание остаётся от страницы.
+ */
+/*
+ * Блок с dir="auto" (текст лектора) выравнивается как страница, а не по языку
+ * текста: русский вопрос в арабском интерфейсе стоит справа, под своей подписью.
+ */
+@utility align-page {
+  text-align: -webkit-match-parent;
+  text-align: match-parent;
+}
+
+@layer base {
+  [dir='rtl'] :is(p, h1, h2, h3, li, dt, dd, label, summary, button, a, span, option):not([dir]) {
+    unicode-bidi: plaintext;
+  }
+  /* кнопки браузер выравнивает по центру сам */
+  [dir='rtl'] :is(p, h1, h2, h3, li, dt, dd, label, summary, a, span, select):not([dir], button *) {
+    text-align: -webkit-match-parent;
+    text-align: match-parent;
+  }
+}
+
+.nav-progress {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 50;
+  height: 3px;
+  background: var(--accent);
+  transform-origin: left;
+  /* быстрый переход полосой не мигает: она появляется через 0,1 с */
+  animation: nav-progress 8s cubic-bezier(0.1, 0.7, 0.1, 1) 0.1s both;
+}
+
+[dir='rtl'] .nav-progress {
+  transform-origin: right;
+}
+
+@keyframes nav-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(0.95);
+  }
+}
+
+.ar {
+  font-family: var(--font-quote);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/*
+ * Чтение PDF в уроке (ADR 0028). Плеер остаётся тем же элементом страницы, и
+ * переставляют его только стили: перенос iframe в другое место перезапустил бы видео.
+ */
+[data-reader] {
+  min-height: 0;
+}
+
+@media (min-width: 64rem) {
+  [data-reader] {
+    position: sticky;
+    top: 5rem;
+    height: calc(100dvh - 6rem);
+  }
+}
+
+/* Телефон и планшет: чтение на весь экран, видео сверху, своё аудио — полосой внизу. */
+@media (max-width: 63.99rem) {
+  html:has([data-reading]) {
+    overflow: hidden;
+    scrollbar-gutter: auto;
+  }
+  /* остальная страница не видна, и клавиатура с диктором в неё не уходят;
+     плеер и чтение видимость возвращают себе — сами элементы остаются на месте */
+  html:has([data-reading]) body {
+    visibility: hidden;
+  }
+  [data-reading] :is([data-reader], [data-pin]) {
+    visibility: visible;
+    position: fixed;
+    inset-inline: 0;
+    z-index: 40;
+  }
+  [data-reading] {
+    --pin-video: 0px;
+    --pin-audio: 0px;
+  }
+  [data-reading]:has([data-pin='video']) {
+    /* на планшете 16:9 во всю ширину заняло бы пол-экрана */
+    --pin-video: min(56.25vw, 35dvh);
+  }
+  [data-reading]:has([data-pin='audio']) {
+    --pin-audio: 6.5rem;
+  }
+  [data-reading] [data-reader] {
+    top: calc(env(safe-area-inset-top) + var(--pin-video));
+    bottom: calc(env(safe-area-inset-bottom) + var(--pin-audio));
+  }
+  [data-reading] [data-pin='video'] {
+    top: env(safe-area-inset-top);
+    width: 100%;
+    max-width: none;
+    height: var(--pin-video);
+    aspect-ratio: auto;
+    border-radius: 0;
+  }
+  [data-reading] [data-pin='audio'] {
+    bottom: 0;
+    padding-bottom: calc(0.25rem + env(safe-area-inset-bottom));
+  }
+}
+
+/* у обложки скругление своё */
+@media (max-width: 63.99rem) {
+  [data-reading] [data-pin='video'] > :first-child {
+    border-radius: 0;
+  }
+}
+
+/* Телефон боком: видео сбоку, иначе на страницу осталась бы пара строк. */
+@media (max-width: 63.99rem) and (orientation: landscape) and (max-height: 30rem) {
+  [data-reading]:has([data-pin='video']) [data-reader] {
+    top: env(safe-area-inset-top);
+    inset-inline-start: 40vw;
+  }
+  [data-reading] [data-pin='video'] {
+    top: env(safe-area-inset-top);
+    width: 40vw;
+    height: calc(100dvh - env(safe-area-inset-top));
+  }
+}
+
+/* Невидимый текст поверх рисунка страницы PDF: его выделяют и читает диктор. */
+.pdf-text {
+  --total-scale-factor: calc(var(--page-w) / var(--page-pt));
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+}
+
+.pdf-text[data-main-rotation='90'] {
+  transform: rotate(90deg) translateY(-100%);
+}
+
+.pdf-text[data-main-rotation='180'] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+
+.pdf-text[data-main-rotation='270'] {
+  transform: rotate(270deg) translateX(-100%);
+}
+
+.pdf-text :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+  user-select: text;
+}
+
+.pdf-text .markedContent {
+  display: contents;
+}
+
+.pdf-text > :not(.markedContent),
+.pdf-text .markedContent span:not(.markedContent) {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  font-size: calc(var(--total-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x));
+}
+
+.pdf-text ::selection {
+  color: transparent;
+  background: rgb(0 90 255 / 0.3);
+}

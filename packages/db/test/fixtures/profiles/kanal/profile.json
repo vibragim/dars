@@ -1,0 +1,21 @@
+{
+  "name": {
+    "ru": "Пример канала"
+  },
+  "description": {
+    "ru": "Вымышленный канал для тестов"
+  },
+  "social": {},
+  "palette": "gold",
+  "assets": "/site/demo",
+  "locales": {
+    "enabled": ["ru", "ce", "ar"],
+    "default": "ru"
+  },
+  "timeZone": "Europe/Moscow",
+  "channel": {
+    "file": "channel.json",
+    "titleLocale": "ru",
+    "languages": ["ce"]
+  }
+}

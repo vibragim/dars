@@ -1,0 +1,32 @@
+node_modules/
+.pnpm-store/
+.next/
+out/
+dist/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+next-env.d.ts
+# копия файлов pdf.js из node_modules (apps/web/scripts/copy-pdfjs.mjs)
+apps/web/public/pdfjs/
+
+# Секреты: только .env.example попадает в git
+.env
+.env.*
+!.env.example
+
+.DS_Store
+Thumbs.db
+*.log
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Профили настоящих сайтов: имя, логотип и материалы лектора в открытый код не попадают
+# (ADR 0035). В git только вымышленный пример и начальный профиль.
+/profiles/*/
+!/profiles/demo/
+!/profiles/start/
+/apps/web/public/site/*/
+!/apps/web/public/site/demo/

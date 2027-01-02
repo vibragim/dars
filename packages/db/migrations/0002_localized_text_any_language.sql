@@ -1,0 +1,12 @@
+ALTER TABLE "chapters" DROP CONSTRAINT "chapters_title_ru";--> statement-breakpoint
+ALTER TABLE "collections" DROP CONSTRAINT "collections_title_ru";--> statement-breakpoint
+ALTER TABLE "content_items" DROP CONSTRAINT "content_items_title_ru";--> statement-breakpoint
+ALTER TABLE "sections" DROP CONSTRAINT "sections_label_ru";--> statement-breakpoint
+ALTER TABLE "nav_items" DROP CONSTRAINT "nav_items_label_ru";--> statement-breakpoint
+ALTER TABLE "pages" DROP CONSTRAINT "pages_title_ru";--> statement-breakpoint
+ALTER TABLE "chapters" ADD CONSTRAINT "chapters_title_text" CHECK (jsonb_typeof("chapters"."title") = 'object' AND (coalesce("chapters"."title" ->> 'ru', '') ~ '[^[:space:]]' OR coalesce("chapters"."title" ->> 'ce', '') ~ '[^[:space:]]' OR coalesce("chapters"."title" ->> 'ar', '') ~ '[^[:space:]]'));--> statement-breakpoint
+ALTER TABLE "collections" ADD CONSTRAINT "collections_title_text" CHECK (jsonb_typeof("collections"."title") = 'object' AND (coalesce("collections"."title" ->> 'ru', '') ~ '[^[:space:]]' OR coalesce("collections"."title" ->> 'ce', '') ~ '[^[:space:]]' OR coalesce("collections"."title" ->> 'ar', '') ~ '[^[:space:]]'));--> statement-breakpoint
+ALTER TABLE "content_items" ADD CONSTRAINT "content_items_title_text" CHECK (jsonb_typeof("content_items"."title") = 'object' AND (coalesce("content_items"."title" ->> 'ru', '') ~ '[^[:space:]]' OR coalesce("content_items"."title" ->> 'ce', '') ~ '[^[:space:]]' OR coalesce("content_items"."title" ->> 'ar', '') ~ '[^[:space:]]'));--> statement-breakpoint
+ALTER TABLE "sections" ADD CONSTRAINT "sections_label_text" CHECK (jsonb_typeof("sections"."label") = 'object' AND (coalesce("sections"."label" ->> 'ru', '') ~ '[^[:space:]]' OR coalesce("sections"."label" ->> 'ce', '') ~ '[^[:space:]]' OR coalesce("sections"."label" ->> 'ar', '') ~ '[^[:space:]]'));--> statement-breakpoint
+ALTER TABLE "nav_items" ADD CONSTRAINT "nav_items_label_text" CHECK (jsonb_typeof("nav_items"."label") = 'object' AND (coalesce("nav_items"."label" ->> 'ru', '') ~ '[^[:space:]]' OR coalesce("nav_items"."label" ->> 'ce', '') ~ '[^[:space:]]' OR coalesce("nav_items"."label" ->> 'ar', '') ~ '[^[:space:]]'));--> statement-breakpoint
+ALTER TABLE "pages" ADD CONSTRAINT "pages_title_text" CHECK (jsonb_typeof("pages"."title") = 'object' AND (coalesce("pages"."title" ->> 'ru', '') ~ '[^[:space:]]' OR coalesce("pages"."title" ->> 'ce', '') ~ '[^[:space:]]' OR coalesce("pages"."title" ->> 'ar', '') ~ '[^[:space:]]'));

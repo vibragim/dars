@@ -1,0 +1,15 @@
+packages:
+  - apps/*
+  - packages/*
+
+# pnpm 10 не запускает install-скрипты зависимостей без явного разрешения.
+onlyBuiltDependencies:
+  - '@tailwindcss/oxide'
+  - esbuild
+  - lefthook
+  - sharp
+  - unrs-resolver
+
+# Нужна pdf.js только в Node: мы показываем PDF в браузере, серверу она ни к чему.
+ignoredOptionalDependencies:
+  - '@napi-rs/canvas'

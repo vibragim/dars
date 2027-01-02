@@ -1,0 +1,11 @@
+pnpm-lock.yaml
+profiles/*/channel.json
+profiles/*/brand/
+apps/web/public/site/
+apps/web/public/pdfjs/
+apps/web/app/palettes.css
+docs/MASTER_PROMPT.md
+.next/
+coverage/
+packages/db/migrations/
+apps/web/server/auth/data/common-passwords.ts

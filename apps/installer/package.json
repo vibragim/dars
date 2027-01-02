@@ -1,0 +1,23 @@
+{
+  "name": "@it/installer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Программа, которая ставит сайт лектора на сервер",
+  "author": "lecture-platform",
+  "type": "module",
+  "main": "out/main.cjs",
+  "scripts": {
+    "bundle": "node build.mjs",
+    "start": "node build.mjs && electron --no-sandbox .",
+    "dist": "node build.mjs && electron-builder --config electron-builder.mjs --publish never",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/ssh2": "1.15.6",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
+    "ssh2": "1.17.0"
+  }
+}

@@ -1,0 +1,50 @@
+# Временный показ заказчику. Что закрыто общим паролем, задаёт DEMO_PRIVATE_PATHS:
+# по умолчанию весь сайт, для открытого показа только кабинет (deploy/README.md).
+(app) {
+	reverse_proxy web:3000 {
+		header_up -Authorization
+	}
+}
+
+{$SITE_HOST} {
+	encode zstd gzip
+	header X-Robots-Tag "noindex, nofollow, noarchive"
+
+	# Что на показе отключено совсем (например, регистрация).
+	@disabled path {$DEMO_DISABLED_PATHS}
+	handle @disabled {
+		header Content-Type "text/plain; charset=utf-8"
+		respond "На сайте показа этот раздел отключён." 403
+	}
+
+	# Значки и описание приложения браузер запрашивает без пароля: без них
+	# сайт не установить на телефон. По /api/health/ready следит внешний мониторинг.
+	# Личного и уроков здесь нет.
+	@public path /manifest.webmanifest /sw.js /site/* /api/health /api/health/ready
+	handle @public {
+		import app
+	}
+
+	# Пароль уже вводили: пускаем по cookie. Плеер и установленное приложение
+	# в Safari не всегда передают пароль сами.
+	@unlocked header_regexp Cookie "(^|;\s*)demo_access={$DEMO_COOKIE}(;|$)"
+	handle @unlocked {
+		import app
+	}
+
+	@private path {$DEMO_PRIVATE_PATHS}
+	handle @private {
+		# route сохраняет порядок: cookie выдаётся только после верного пароля.
+		route {
+			basic_auth {
+				{$DEMO_USER} {$DEMO_PASSWORD_HASH}
+			}
+			header +Set-Cookie "demo_access={$DEMO_COOKIE}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax"
+			import app
+		}
+	}
+
+	handle {
+		import app
+	}
+}

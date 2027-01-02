@@ -1,0 +1,119 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Формат, линтер, типы, тесты, сборка
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm check:brand
+      - run: pnpm lint
+      - run: pnpm typecheck
+      # ffmpeg — для тестов обработки звука (в проде он в образе обработчика)
+      - name: Установить ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+      - run: pnpm test
+      - run: pnpm build
+      - name: Аудит зависимостей (high и выше)
+        run: pnpm audit --audit-level high --prod
+
+  # Образ для сервера собирается иначе, чем сайт в шаге выше: своя установка
+  # зависимостей, ffmpeg, программы для копий. Ошибку в нём видно здесь, а не на сервере.
+  image:
+    name: Образ для сервера
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -f deploy/Dockerfile --target media -t check-media .
+      - run: docker build -f deploy/Dockerfile --target backup -t check-backup .
+      - name: В образах есть то, что нужно службам
+        run: |
+          docker run --rm check-media sh -c 'ffmpeg -version && ffprobe -version' | grep version
+          docker run --rm check-backup sh -c 'pg_dump --version && pg_restore --version'
+
+  # Сценарии сервера: ошибка в них видна только на чужом сервере, поэтому ищем заранее.
+  scripts:
+    name: Сценарии сервера (shellcheck)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: shellcheck --severity=warning -x deploy/*.sh
+
+  # Программа-установщик (ADR 0027) собирается и запускается на настоящей Windows.
+  installer:
+    name: Программа-установщик (Windows)
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm installer:dist
+      - name: Программа открывается
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem apps/installer/dist/*.exe | Select-Object -First 1
+          Start-Process $exe.FullName
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep 1
+            $window = Get-Process | Where-Object { $_.MainWindowTitle -eq 'Сайт лектора' }
+            if ($window) { "Окно открылось через $i с"; exit 0 }
+          }
+          Get-Process | Where-Object MainWindowTitle | Format-Table Name, MainWindowTitle
+          throw 'Окно программы не открылось'
+
+  secrets:
+    name: Поиск секретов (gitleaks)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GITLEAKS_VERSION: 8.30.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Установить gitleaks
+        run: |
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfLO "${base}/${archive}"
+          curl -sSfLO "${base}/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          grep " ${archive}$" "gitleaks_${GITLEAKS_VERSION}_checksums.txt" | sha256sum -c -
+          tar -xzf "${archive}" gitleaks
+      - name: Проверить всю историю
+        run: ./gitleaks git --no-banner --redact --verbose .

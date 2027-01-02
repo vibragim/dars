@@ -1,0 +1,10 @@
+{
+  "name": { "ru": "Уроки ислама", "ar": "دروس الإسلام" },
+  "description": { "ru": "Лекции, вопросы и новости преподавателя" },
+  "greeting": { "ru": "Ассаламу алейкум!", "ar": "السلام عليكم!" },
+  "social": {},
+  "palette": "emerald",
+  "assets": "/site/demo",
+  "locales": { "enabled": ["ru", "ar"], "default": "ru" },
+  "timeZone": "Europe/Moscow"
+}

@@ -1,0 +1,13 @@
+{
+  "name": { "ru": "Школа лектора", "ar": "مدرسة المحاضر" },
+  "description": {
+    "ru": "Лекции, вопросы и новости. Демонстрационный сайт",
+    "ar": "محاضرات وأسئلة وأخبار. موقع تجريبي"
+  },
+  "social": {},
+  "palette": "emerald",
+  "assets": "/site/demo",
+  "locales": { "enabled": ["ru", "ar"], "default": "ru" },
+  "timeZone": "Europe/Moscow",
+  "features": { "quizzes": false }
+}

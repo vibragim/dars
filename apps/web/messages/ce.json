@@ -1,0 +1,21 @@
+{
+  "app": {
+    "search": "Лахар",
+    "mainNav": "Коьрта навигаци"
+  },
+  "home": {
+    "title": "Коьрта"
+  },
+  "lectures": {
+    "title": "Лекцеш"
+  },
+  "questions": {
+    "title": "Хаттарш"
+  },
+  "news": {
+    "title": "Керланаш"
+  },
+  "me": {
+    "language": "Мотт"
+  }
+}

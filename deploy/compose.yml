@@ -1,0 +1,247 @@
+# Сайт на одном сервере. Запуск: deploy/up.sh
+# SITE_MODE пуст — временный показ за общим паролем; live — настоящий сайт, который
+# ставит программа-установщик (ADR 0027): без пароля, с капчей и своей почтой.
+# Наружу открыт только Caddy (80 и 443); база, хранилище и почта видны лишь внутри.
+name: lectures-demo
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: '3' }
+
+# Почта — общая для сайта и notify-worker (у него своё окружение, см. ниже).
+# Пока SMTP_* не заданы, письма наружу не уходят, их складывает Mailpit.
+x-mail-env: &mail-env
+  SMTP_HOST: ${SMTP_HOST:-mailpit}
+  SMTP_PORT: ${SMTP_PORT:-1025}
+  SMTP_SECURE: ${SMTP_SECURE:-false}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  MAIL_FROM: ${MAIL_FROM:-Сайт <no-reply@${SITE_HOST:?}>}
+
+x-app: &app
+  image: lectures-demo-app
+  restart: unless-stopped
+  init: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  logging: *logging
+  environment: &app-env
+    <<: *mail-env
+    NODE_ENV: production
+    APP_URL: https://${SITE_HOST:?}
+    SITE_PROFILE: ${SITE_PROFILE:?}
+    DATABASE_URL: postgres://lectures:${POSTGRES_PASSWORD:?}@postgres:5432/lectures
+    AUTH_SECRET: ${AUTH_SECRET:?}
+    # Открытый ключ вопросов (ADR 0018): сайту и notify-worker; создаёт up.sh.
+    QUESTION_AUTHOR_PUBLIC_KEY: ${QUESTION_AUTHOR_PUBLIC_KEY:-}
+    # Открытый ключ push (ADR 0020): его получает браузер при подписке; создаёт up.sh.
+    PUSH_VAPID_PUBLIC_KEY: ${PUSH_VAPID_PUBLIC_KEY:-}
+    # На показе капчи нет: сайт или хотя бы кабинет закрыт паролем в Caddy, регистрация
+    # отключена. На настоящем сайте работает встроенная, она важнее «отключено».
+    CAPTCHA_DISABLED: 'true'
+    CAPTCHA_BUILTIN: ${SITE_MODE:+true}
+    S3_ENDPOINT: http://s3:8333
+    S3_REGION: ru-central1
+    S3_BUCKET: lectures-media
+    S3_ACCESS_KEY: ${S3_ACCESS_KEY:?}
+    S3_SECRET_KEY: ${S3_SECRET_KEY:?}
+    # Вход по логинам admin и student без почты: только для показа.
+    DEMO_LOGIN_DOMAIN: ${DEMO_LOGIN_DOMAIN:-}
+    YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
+    # Предел памяти Node; остальное до mem_limit нужно буферам и потокам.
+    NODE_OPTIONS: --max-old-space-size=384
+
+services:
+  caddy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    # единственная служба, открытая наружу: из прав — только занять порты 80 и 443
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 256m
+    ports: ['80:80', '443:443', '443:443/udp']
+    environment:
+      SITE_HOST: ${SITE_HOST:?}
+      # Caddy не видит, что его файл настроек изменился: с новой суммой он запустится заново.
+      CADDYFILE_HASH: ${CADDYFILE_HASH:-}
+      # Прежний адрес сайта ведёт на новый (только live).
+      SITE_OLD_HOST: ${SITE_OLD_HOST:-http://old-address.invalid}
+      # Без общего пароля показ не запускаем; настоящему сайту он не нужен.
+      DEMO_USER: ${DEMO_USER:-${SITE_MODE:?нужен DEMO_USER}}
+      DEMO_PASSWORD_HASH: ${DEMO_PASSWORD_HASH:-${SITE_MODE:?нужен DEMO_PASSWORD_HASH}}
+      DEMO_COOKIE: ${DEMO_COOKIE:-${SITE_MODE:?нужен DEMO_COOKIE}}
+      DEMO_PRIVATE_PATHS: ${DEMO_PRIVATE_PATHS:-/*}
+      DEMO_DISABLED_PATHS: ${DEMO_DISABLED_PATHS:-/__none__}
+    volumes:
+      - ./Caddyfile${SITE_MODE:+.live}:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on:
+      web: { condition: service_healthy }
+    logging: *logging
+
+  # Пределы памяти: если одна служба разрастётся, перезапустится она, а не база.
+  web:
+    <<: *app
+    mem_limit: 768m
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: app
+      args: { APP_VERSION: '${APP_VERSION:-}' }
+      # по метке up.sh узнаёт, что код не менялся (см. «пригодится для возврата»)
+      labels: { lectures.code: '${CODE_HASH:-}' }
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      s3: { condition: service_healthy }
+
+  # Миграции и начальные данные; повторный запуск ничего не перезаписывает.
+  migrate:
+    <<: *app
+    restart: 'no'
+    working_dir: /app/packages/db
+    command:
+      - sh
+      - -c
+      - node --import tsx src/migrate.ts && node --import tsx src/seed/index.ts
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  media-worker:
+    <<: *app
+    image: lectures-demo-media
+    mem_limit: 512m
+    # успеть прервать ffmpeg и вернуть файл в очередь
+    stop_grace_period: 30s
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: media
+      args: { APP_VERSION: '${APP_VERSION:-}' }
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      s3: { condition: service_healthy }
+
+  # Письма «на ваш вопрос ответили» (ADR 0018) и уведомления слушателям (ADR 0020):
+  # записи «Новостей», вечерняя сводка о новых уроках и повторении тестов — письмом
+  # и push. Закрытые ключи вопросов и push — только здесь: с ними в окружении сайт
+  # не запустится. Push уходит в службы браузеров (Google, Mozilla, Apple,
+  # Microsoft): службе нужен выход в интернет по HTTPS.
+  notify-worker:
+    <<: *app
+    mem_limit: 512m
+    # проход по очереди короткий: дождаться его конца
+    stop_grace_period: 30s
+    command: ['node', '--import', 'tsx', 'scripts/notify-worker.ts']
+    # Только то, что ему нужно: у единственной службы с закрытыми ключами
+    # нет ни AUTH_SECRET, ни ключей хранилища и YouTube.
+    environment:
+      <<: *mail-env
+      NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=384
+      APP_URL: https://${SITE_HOST:?}
+      DATABASE_URL: postgres://lectures:${POSTGRES_PASSWORD:?}@postgres:5432/lectures
+      QUESTION_AUTHOR_PUBLIC_KEY: ${QUESTION_AUTHOR_PUBLIC_KEY:-}
+      QUESTION_AUTHOR_PRIVATE_KEY: ${QUESTION_AUTHOR_PRIVATE_KEY:-}
+      PUSH_VAPID_PUBLIC_KEY: ${PUSH_VAPID_PUBLIC_KEY:-}
+      PUSH_VAPID_PRIVATE_KEY: ${PUSH_VAPID_PRIVATE_KEY:-}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # Синхронизация YouTube. up.sh включает её, если этот код есть в версии (этап 3).
+  import-worker:
+    <<: *app
+    profiles: [import]
+    mem_limit: 512m
+    stop_grace_period: 1m
+    command: ['node', '--import', 'tsx', 'scripts/import-worker.ts']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # Копия базы и файлов каждую ночь в 3:00 по Москве, с пробным восстановлением.
+  # Без BACKUP_S3_* копии лежат на этом же диске: от поломки сервера не спасут.
+  backup-worker:
+    <<: *app
+    image: lectures-demo-backup
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: backup
+      args: { APP_VERSION: '${APP_VERSION:-}' }
+    mem_limit: 512m
+    # начатую копию лучше закончить
+    stop_grace_period: 2m
+    environment:
+      <<: *app-env
+      BACKUP_DIR: /backups
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+      BACKUP_S3_REGION: ${BACKUP_S3_REGION:-}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+      BACKUP_S3_ACCESS_KEY: ${BACKUP_S3_ACCESS_KEY:-}
+      BACKUP_S3_SECRET_KEY: ${BACKUP_S3_SECRET_KEY:-}
+    volumes: [backups:/backups]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      s3: { condition: service_healthy }
+
+  postgres:
+    image: pgvector/pgvector:0.8.1-pg16
+    restart: unless-stopped
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 768m
+    environment:
+      POSTGRES_USER: lectures
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: lectures
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U lectures -d lectures']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging: *logging
+
+  s3:
+    image: chrislusf/seaweedfs:4.58
+    restart: unless-stopped
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 768m
+    command: ['mini', '-dir=/data', '-bucket=lectures-media', '-mq.broker=false']
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:?}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?}
+    volumes: [s3data:/data]
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:8333/healthz || exit 1']
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    logging: *logging
+
+  mailpit:
+    image: axllent/mailpit:v1.27
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 128m
+    # Только с самого сервера: в письмах ссылки для сброса пароля.
+    ports: ['127.0.0.1:8025:8025']
+    logging: *logging
+
+volumes:
+  caddydata:
+  caddyconfig:
+  pgdata:
+  s3data:
+  backups:

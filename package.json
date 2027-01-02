@@ -1,0 +1,52 @@
+{
+  "name": "lecture-platform",
+  "private": true,
+  "license": "MIT",
+  "description": "Платформа для лекторов: лекции, вопросы, опросы, эфиры (PWA)",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @it/web dev",
+    "build": "pnpm -r build",
+    "start": "pnpm --filter @it/web start",
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check:brand": "node scripts/check-brand.mjs",
+    "check": "pnpm format:check && pnpm check:brand && pnpm lint && pnpm typecheck && pnpm test",
+    "services:up": "docker compose up -d --wait",
+    "services:down": "docker compose down",
+    "prepare": "lefthook install || true",
+    "db:migrate": "pnpm --filter @it/db db:migrate",
+    "db:seed": "pnpm --filter @it/db db:seed",
+    "owner:create": "pnpm --silent --filter @it/web owner:create",
+    "mfa:reset": "pnpm --silent --filter @it/web mfa:reset",
+    "media:worker": "pnpm --silent --filter @it/web media:worker",
+    "import:worker": "pnpm --silent --filter @it/web import:worker",
+    "notify:worker": "pnpm --silent --filter @it/web notify:worker",
+    "covers": "pnpm --silent --filter @it/web covers",
+    "questions:keys": "pnpm --silent --filter @it/web questions:keys",
+    "push:keys": "pnpm --silent --filter @it/web push:keys",
+    "backup:worker": "pnpm --silent --filter @it/web backup:worker",
+    "backup:now": "pnpm --silent --filter @it/web backup:worker --now",
+    "backup:restore": "pnpm --silent --filter @it/web backup:restore",
+    "installer:dist": "pnpm --silent --filter @it/installer run dist",
+    "db:generate": "pnpm --filter @it/db db:generate"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.5.3",
+    "eslint-config-prettier": "^10.2.0",
+    "lefthook": "2.3.3",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  },
+  "type": "module"
+}
