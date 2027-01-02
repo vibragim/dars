@@ -10,6 +10,7 @@ import {
 import { createEmailAuth, type EmailAuth } from './auth/email-auth';
 import { createAccountDeletion, type AccountDeletion } from './auth/delete-account';
 import { createOperator, type Operator } from './operator';
+import { createSiteUpdates, type SiteUpdates } from './site-updates';
 import { createMfa, type Mfa } from './auth/mfa';
 import { createTrustedDevices, type TrustedDevices } from './auth/trusted-devices';
 import { createLessonStats, type LessonStats } from './lesson-stats';
@@ -48,6 +49,7 @@ import { getSite, getSiteText } from './site-config';
 const globalForServices = globalThis as unknown as {
   __itDb?: Database;
   __itOperator?: Operator;
+  __itSiteUpdates?: SiteUpdates;
   __itAccountDeletion?: AccountDeletion;
   __itEmailAuth?: EmailAuth;
   __itCaptcha?: BuiltinCaptcha;
@@ -286,6 +288,12 @@ const registrationOpen = async () => (await operator().get()) !== null;
 export function operator(): Operator {
   globalForServices.__itOperator ??= createOperator(db());
   return globalForServices.__itOperator;
+}
+
+/** Обновление сайта: просьба серверу и ход работы (ADR 0036). */
+export function siteUpdates(): SiteUpdates {
+  globalForServices.__itSiteUpdates ??= createSiteUpdates(db());
+  return globalForServices.__itSiteUpdates;
 }
 
 /** Удаление своего аккаунта слушателем. */

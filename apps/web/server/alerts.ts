@@ -3,7 +3,7 @@ import { parseSiteSettings, schema, type Database } from '@it/db';
 import { pickText } from '@it/shared';
 import type { Mailer } from './mail/mailer';
 import { RETRYABLE } from './media-processing';
-import { backupIncomplete, mediaQueueMinutes, serviceHealth } from './service-status';
+import { backupIncomplete, mediaQueueMinutes, serviceHealth, updateFailed } from './service-status';
 
 const { alerts, authIdentities, contentItems, importRules, mediaAssets, siteSettings, users } =
   schema;
@@ -22,7 +22,8 @@ export type Problem =
   | 'notify_down'
   | 'youtube'
   | 'queue'
-  | 'media_failed';
+  | 'media_failed'
+  | 'update_failed';
 
 /** Сбой должен продержаться: перезапуск сервера или разовая ошибка YouTube — не повод писать. */
 const HOLD_MS = 15 * 60_000;
@@ -43,6 +44,8 @@ const TEXT: Record<Problem, string> = {
   queue: 'Аудиофайл ждёт обработки больше часа.',
   media_failed:
     'Аудиофайл не удалось обработать. Откройте урок в кабинете и нажмите «Обработать ещё раз».',
+  update_failed:
+    'Сайт не смог обновиться и работает на прежней версии. Откройте «Настройки» → «Обновления».',
 };
 
 export async function findProblems(db: Database, now: Date): Promise<Problem[]> {
@@ -83,6 +86,7 @@ export async function findProblems(db: Database, now: Date): Promise<Problem[]> 
     )
     .limit(1);
   if (broken) out.push('media_failed');
+  if (await updateFailed(db)) out.push('update_failed');
   return out;
 }
 

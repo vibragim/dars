@@ -1,7 +1,7 @@
 import { asc, eq, sql } from 'drizzle-orm';
 import { schema, type Database } from '@it/db';
 
-const { serviceStatus, mediaAssets } = schema;
+const { serviceStatus, mediaAssets, siteUpdate } = schema;
 
 /**
  * Живы ли фоновые службы. Каждая раз в полминуты отмечается в service_status;
@@ -98,6 +98,20 @@ export async function mediaDelayed(db: Database, now = new Date()): Promise<bool
   return (await mediaQueueMinutes(db, now)) > QUEUE_DELAYED_MIN;
 }
 
+/** Сайт пробовал обновиться и остался на прежней версии (ADR 0036). */
+export async function updateFailed(db: Database): Promise<boolean> {
+  const [row] = await db
+    .select({
+      error: siteUpdate.error,
+      now: siteUpdate.currentVersion,
+      to: siteUpdate.latestVersion,
+    })
+    .from(siteUpdate)
+    .where(eq(siteUpdate.state, 'fail'));
+  // не смогли только проверить — не сбой; версию с тех пор поставили — уже прошло
+  return row !== undefined && row.error !== 'check' && (row.to ?? '') > (row.now ?? '');
+}
+
 /**
  * Что показать команде на «Сегодня». Службы, которые ни разу не запускали, не
  * считаем сбоем: копии, например, могут делать другим способом.
@@ -105,7 +119,7 @@ export async function mediaDelayed(db: Database, now = new Date()): Promise<bool
 export async function cabinetProblems(
   db: Database,
   now = new Date(),
-): Promise<Array<'media' | 'import' | 'backup' | 'backup_files' | 'notify'>> {
+): Promise<Array<'media' | 'import' | 'backup' | 'backup_files' | 'notify' | 'update'>> {
   const health = await serviceHealth(db, now);
   const down = health.filter(
     (s) => s.name !== 'media' && (s.state === 'stale' || s.state === 'failed'),
@@ -114,6 +128,7 @@ export async function cabinetProblems(
     ...((await mediaDelayed(db, now)) ? (['media'] as const) : []),
     ...down.map((s) => s.name),
     ...(backupIncomplete(health) ? (['backup_files'] as const) : []),
+    ...((await updateFailed(db)) ? (['update'] as const) : []),
   ];
 }
 

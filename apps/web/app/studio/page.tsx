@@ -24,6 +24,7 @@ import {
   questions,
   quizzes,
   siteEditor,
+  siteUpdates,
   studio,
   youtubeKey,
   youtubeSync,
@@ -103,6 +104,8 @@ export default async function TodayPage({
   const canConfigure = isAllowed(user, 'site.configure');
   const responsible = canConfigure ? await operator().get() : null;
   const canImport = isAllowed(user, 'import.manage');
+  const update = isAllowed(user, 'settings.manage') ? await siteUpdates().get() : null;
+  const newVersion = update !== null && update.server !== 'off' && update.available;
   const steps = [
     ...(canConfigure
       ? [
@@ -132,7 +135,7 @@ export default async function TodayPage({
       quizDrafts.value +
       newsDrafts.value +
       unnotified.value >
-    0;
+      0 || newVersion;
 
   return (
     <div className="flex flex-col gap-6">
@@ -221,6 +224,16 @@ export default async function TodayPage({
                   icon="question"
                   title={tq('waiting', { count: asked.value })}
                   hint={tq('waitingHint')}
+                />
+              </li>
+            ) : null}
+            {newVersion ? (
+              <li>
+                <Row
+                  href="/studio/settings/updates"
+                  icon="download"
+                  title={t('update')}
+                  hint={t(update.auto ? 'updateAuto' : 'updateManual')}
                 />
               </li>
             ) : null}
